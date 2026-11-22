@@ -39,6 +39,32 @@ class TestSimPanel(unittest.TestCase):
         self.assertEqual(panel.glass, WHITE)
         self.assertEqual((panel.full, panel.partial), (1, 2))
 
+    # One row of 8: pixel 0 black, the rest white. A full refresh pushes each towards its colour,
+    # a partial only what changes.
+    def test_drive(self):
+        self.assertIsNone(SimPanel().drive)
+        panel = SimPanel(width=8, height=1, count_drive=True)
+        panel.show(b"\x7f")
+        self.assertEqual(list(panel.drive), [-1] + [1] * 7)
+        panel.show(b"\x7f", b"\x7f")
+        self.assertEqual(list(panel.drive), [-1] + [1] * 7)
+        panel.show(b"\xff", b"\x7f")
+        self.assertEqual(list(panel.drive), [0] + [1] * 7)
+        panel.show(b"\xff")
+        self.assertEqual(list(panel.drive), [1] + [2] * 7)
+        panel.clean(False)
+        panel.show_grey(bytes(2))
+        self.assertEqual(list(panel.drive), [1] + [2] * 7)
+
+    def test_drive_held_at_the_ends(self):
+        panel = SimPanel(width=8, height=1, count_drive=True)
+        for _ in range(130):
+            panel.show(b"\xff")
+        self.assertEqual(panel.drive[0], 127)
+        for _ in range(260):
+            panel.show(b"\x00")
+        self.assertEqual(panel.drive[0], -127)
+
     def test_pbm(self):
         path = "/tmp/sticky-test-sim"
         try:

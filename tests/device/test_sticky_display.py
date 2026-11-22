@@ -65,12 +65,11 @@ class TestDisplay(unittest.TestCase):
                 display.panel.wait(1000)
                 down = time.ticks_diff(time.ticks_ms(), start)
                 print("plain show, %s: %d ms, then %d ms of power-down" % (kind, took, down))
-            self.assertEqual(display.partials, 1)
-            # Redrawn with a full refresh: grain and older pictures show through a partial.
+            # Left as shown: a full redraw would charge the glass.
             start = time.ticks_ms()
             display.sleep()
             print("sleep after a partial: %d ms" % time.ticks_diff(time.ticks_ms(), start))
-            self.assertEqual(display.partials, 0)
+            self.assertEqual(display.partials, 1)
         finally:
             display.sleep()
 

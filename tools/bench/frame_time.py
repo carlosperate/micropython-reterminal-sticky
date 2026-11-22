@@ -8,8 +8,6 @@ import reterminal_sticky
 
 panel = reterminal_sticky.panel()
 W, H = panel.width, panel.height
-# A full refresh after every 10 partials, as Display does by default.
-BURST = 10
 
 
 def busy_after(level, limit_us):
@@ -57,9 +55,6 @@ def run(kind, count):
         prev, cur, fb_cur = a, b, fb_b
         for i in range(count):
             draw_us = drawn(fb_cur, i + 1) if kind == "partial" else 0
-            if i and i % BURST == 0:
-                panel.wait()
-                panel.show(prev)
             timed(kind, i, draw_us, lambda: panel.show(cur, prev))
             prev, cur = cur, prev
             fb_cur = fb_a if fb_cur is fb_b else fb_b

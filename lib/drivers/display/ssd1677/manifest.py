@@ -1,3 +1,3 @@
-metadata(description="Driver for SSD1677 e-paper controllers.", version="0.3.1")
+metadata(description="Driver for SSD1677 e-paper controllers.", version="0.3.2")
 
 module("ssd1677.py", opt=3)

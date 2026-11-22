@@ -1,6 +1,6 @@
-# The frame buffer programmes draw into, when to clear ghosting (after `burst` partials in a row
-# the next refresh is full), and when to turn off the high voltage a refresh leaves on.
-# asyncio is imported by the _async calls only, so the plain ones never load it.
+# The frame buffer programmes draw into, which pixels each refresh drives, and when to turn off
+# the high voltage a refresh leaves on. asyncio is imported by the _async calls only, so the
+# plain ones never load it.
 
 import framebuf
 from micropython import const
@@ -21,13 +21,12 @@ class Display(framebuf.FrameBuffer):
     wait_async() and sleep_async() wait without blocking other tasks.
     """
 
-    def __init__(self, panel, burst=10, idle_ms=1000):
+    def __init__(self, panel, *, idle_ms=1000):
         self.panel = panel
         self.width = panel.width
         self.height = panel.height
-        self.burst = burst
         self.idle_ms = idle_ms
-        self.partials = 0
+        self.partials = 0  # since the last full refresh
         self._idle = None
         self.buffer = bytearray(self.width * self.height // 8)
         self._glass = bytearray(len(self.buffer))
@@ -41,9 +40,11 @@ class Display(framebuf.FrameBuffer):
     def show(self, full=False):
         """Refresh to the frame, wait for it, and turn the high voltage off.
 
-        Partial unless full is set, nothing is known of the glass, or `burst` partials came
-        before. An unchanged frame isn't sent. It returns as the power-down starts (about
-        140 ms); the next call waits that out.
+        Only pixels that changed are driven, unless full is set or nothing is known of the glass
+        (the first refresh, or one after greys, sleep or a failure): then every pixel is. Keep
+        full ones rare: a pixel driven the same way again and again charges the glass, which
+        brings old pictures back. An unchanged frame isn't sent. It returns as the power-down
+        starts (about 140 ms); the next call waits that out.
         """
         self._stop_idle()
         try:
@@ -71,16 +72,11 @@ class Display(framebuf.FrameBuffer):
             self.panel.power_off()
 
     def sleep(self):
-        """Power the panel down once the refresh ends; the image stays. The next show() is full.
-
-        After a partial, it first redraws the glass with a full refresh.
-        """
+        """Power the panel down once the refresh ends; the image stays. The next show() is full."""
         self._stop_idle()
         # Powered down even if the wait fails: 0x22 FC leaves the analog supply on.
         try:
             self._wait()
-            if self._redraw_full():
-                self._wait()
         finally:
             self._known = False
             self.panel.sleep()
@@ -134,12 +130,10 @@ class Display(framebuf.FrameBuffer):
             self._idle = asyncio.create_task(self._power_off_when_idle())
 
     async def sleep_async(self):
-        """As sleep(), letting other tasks run while the refreshes end."""
+        """As sleep(), letting other tasks run while the refresh ends."""
         self._stop_idle()
         try:
             await self.wait_async()
-            if self._redraw_full():
-                await self.wait_async()
         finally:
             self._known = False
             self.panel.sleep()
@@ -153,13 +147,12 @@ class Display(framebuf.FrameBuffer):
             raise
 
     def close(self):
-        """Turn the high voltage off without the event loop: for `with` and clean-up.
-
-        After a partial, it first redraws the glass with a full refresh, waiting for both. Draw
-        and show again afterwards as usual; the next refresh turns it back on.
-        """
+        """Turn the high voltage off once the refresh ends, without the event loop: for `with`
+        and clean-up. Draw and show again afterwards as usual; the next refresh turns it on."""
         try:
-            if self._redraw_full():
+            # A timeout leaves the frame uncertain. Unknown already after greys, whose waveform
+            # turns the supply off itself, so nothing to wait for.
+            if self._known:
                 self._wait()
         except OSError:
             pass  # a hung panel still gets its power-off
@@ -176,23 +169,13 @@ class Display(framebuf.FrameBuffer):
         return full or not self._known or self.buffer != self._glass
 
     # Until the panel has the frame: Ctrl-C mid-transfer leaves the glass uncertain.
-    def _send(self, full, frame=None):
-        frame = self.buffer if frame is None else frame
-        full = full or not self._known or self.partials >= self.burst
+    def _send(self, full):
+        full = full or not self._known
         self._known = False
-        self.panel.show(frame, None if full else self._glass)
-        if frame is not self._glass:  # a redraw sends _glass itself
-            self._glass[:] = frame
+        self.panel.show(self.buffer, None if full else self._glass)
+        self._glass[:] = self.buffer
         self._known = True
         self.partials = 0 if full else self.partials + 1
-
-    # A picture left after partials shows grain and older pictures through it, which a full
-    # refresh clears, so one put away is redrawn with one. Starts it, or returns False.
-    def _redraw_full(self):
-        if not (self._known and self.partials):
-            return False
-        self._send(True, self._glass)
-        return True
 
     def _check_grey(self, frame):
         if len(frame) != self.width * self.height // 4:

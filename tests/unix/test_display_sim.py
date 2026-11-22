@@ -1,5 +1,5 @@
-# What only SimPanel's glass shows of Display: the pictures it ends up holding, and other glasses'
-# sizes. The rest of Display's tests run on the unit too, in tests/common/test_display.py.
+# What only SimPanel's glass shows of Display: the pictures it ends up holding, the pushes each
+# pixel gets, and other glasses' sizes. The rest run on the unit too, in tests/common.
 import asyncio
 import time
 import unittest
@@ -14,7 +14,7 @@ GREY = b"\xaa" * 96000  # every pixel level 2
 class TestGlass(unittest.TestCase):
     def setUp(self):
         self.panel = SimPanel()
-        self.display = Display(self.panel, burst=3)
+        self.display = Display(self.panel)
 
     def tearDown(self):
         asyncio.new_event_loop()
@@ -61,8 +61,8 @@ class TestGlass(unittest.TestCase):
         self.display.show()
         self.assertEqual(self.panel.glass, self.display.buffer)
 
-    # What the glass showed is what's redrawn, not what was drawn since.
-    def test_sleep_after_partial_redraws_what_was_shown(self):
+    # Left as shown: nothing redrawn, nor what was drawn since.
+    def test_sleep_after_partial_leaves_glass(self):
         self.display.show()
         self.draw(1)
         self.display.show()
@@ -70,6 +70,30 @@ class TestGlass(unittest.TestCase):
         self.draw(2)
         self.display.sleep()
         self.assertEqual(self.panel.glass, shown)
+        self.assertEqual((self.panel.full, self.panel.partial), (1, 1))
+
+    # Every pixel is pushed once by the first refresh, then each way in turn as it changes, so
+    # none charges the glass however long it runs.
+    def test_animation_stays_balanced(self):
+        self.panel = SimPanel(count_drive=True)
+        d = Display(self.panel)
+        for n in range(200):
+            d.fill(1)
+            d.fill_rect(n * 37 % 700, n * 53 % 400, 100, 80, 0)
+            d.ellipse(400, 240, 60 + n % 5 * 20, 60, n & 1, True)
+            d.show()
+        p = self.panel
+        self.assertEqual(p.full, 1)
+        self.assertTrue(-1 <= min(p.drive) and max(p.drive) <= 1, (min(p.drive), max(p.drive)))
+
+    # As asked, even unchanged: each pushes every pixel the same way again.
+    def test_full_drives_every_pixel(self):
+        self.panel = SimPanel(count_drive=True)
+        self.display = Display(self.panel)
+        self.draw(0)
+        for _ in range(3):
+            self.display.show(True)
+        self.assertEqual((min(self.panel.drive), max(self.panel.drive)), (-3, 3))
 
     def test_greys_held(self):
         self.draw(0)

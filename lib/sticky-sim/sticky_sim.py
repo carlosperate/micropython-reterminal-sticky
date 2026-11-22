@@ -4,6 +4,7 @@
 
 import asyncio
 import time
+from array import array
 
 import micropython
 
@@ -16,6 +17,25 @@ def _refresh(glass: ptr8, new: ptr8, old: ptr8, n: int):
     for i in range(n):
         changed = new[i] ^ old[i]
         glass[i] = (glass[i] & (changed ^ 0xFF)) | (new[i] & changed)
+
+
+# Each driven pixel's count, one way per colour, held at the ends of a signed byte.
+@micropython.viper
+def _count(net: ptr8, new: ptr8, old: ptr8, n: int):
+    for i in range(n):
+        changed = new[i] ^ old[i]
+        if not changed:
+            continue
+        for k in range(8):
+            bit = 0x80 >> k
+            if changed & bit:
+                j = i * 8 + k
+                v = net[j]
+                if new[i] & bit:
+                    if v != 0x7F:
+                        net[j] = v + 1
+                elif v != 0x81:
+                    net[j] = v - 1
 
 
 @micropython.viper
@@ -37,9 +57,22 @@ def _threshold(dst: ptr8, src: ptr8, n: int):
 
 class SimPanel:
     """The SSD1677 driver's interface. With path, each refresh is saved as path/00001.pbm on,
-    a grey one as .pgm. glass is black and white; after show_grey(), greys holds the frame."""
+    a grey one as .pgm. glass is black and white; after show_grey(), greys holds the frame.
 
-    def __init__(self, path=None, refresh_ms=0, timeout_ms=10_000, width=800, height=480):
+    With count_drive, drive holds each pixel's net pushes from show(), +1 towards white and -1
+    towards black, within ±127 (one byte a pixel, so None unless asked). Pushed the same way
+    again and again, a pixel charges the glass. clean() and show_grey() use the controller's own
+    waveforms, which are balanced, so they add nothing."""
+
+    def __init__(
+        self,
+        path=None,
+        refresh_ms=0,
+        timeout_ms=10_000,
+        width=800,
+        height=480,
+        count_drive=False,
+    ):
         if width <= 0 or height <= 0 or width % 8:
             raise ValueError("size")
         self.width = width
@@ -49,6 +82,7 @@ class SimPanel:
         self.refresh_ms = refresh_ms
         self.timeout_ms = timeout_ms
         self.glass = bytearray(b"\xff" * self._plane)
+        self.drive = array("b", bytes(width * height)) if count_drive else None
         self.full = 0
         self.partial = 0
         self.grey = 0
@@ -102,6 +136,8 @@ class SimPanel:
             self.full += 1
         else:
             self.partial += 1
+        if self.drive is not None:
+            _count(self.drive, frame, old, size)
         _refresh(self.glass, frame, old, size)
         self._stale = False
         self.greys = None

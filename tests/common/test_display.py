@@ -32,7 +32,7 @@ class DisplayCase(unittest.TestCase):
             self.bus = self.panel.spi = Recording(self.panel.spi, self.panel._cmd)
         else:
             self.panel = SimPanel()
-        self.display = Display(self.panel, burst=3)
+        self.display = Display(self.panel)
 
     # Drops the display's idle task, which would otherwise keep this test's buffers alive.
     def tearDown(self):
@@ -136,17 +136,14 @@ class TestDisplay(DisplayCase):
         self.assertEqual((WIDTH, HEIGHT), (glass["width"], glass["height"]))
         self.assertEqual((self.display.width, self.display.height), (WIDTH, HEIGHT))
 
-    def test_burst(self):
-        seen = []
-        for n in range(9):
+    # The first refresh is full; then partials, however many: a full one would charge the glass.
+    def test_partials_after_first(self):
+        for n in range(12):
             self.step(n)
-            seen.append(self.counts())
-        # The first refresh is full; then three partials, then full again.
-        self.assertEqual(
-            seen, [(1, 0), (1, 1), (1, 2), (1, 3), (2, 3), (2, 4), (2, 5), (2, 6), (3, 6)]
-        )
+        self.assertEqual(self.counts(), (1, 11))
+        self.assertEqual(self.display.partials, 11)
 
-    def test_full_resets_burst(self):
+    def test_full_when_asked(self):
         self.step(0)
         self.step(1)
         self.step(2, full=True)
@@ -175,13 +172,6 @@ class TestDisplay(DisplayCase):
             self.assertEqual(ran, [1])
 
         run(main())
-
-    # Reaching the burst limit alone doesn't flash a still frame.
-    def test_unchanged_after_burst_skipped(self):
-        for n in range(4):
-            self.step(n)
-        run(self.display.show_async())
-        self.assertEqual(self.counts(), (1, 3))
 
     def test_failed_refresh_makes_next_full(self):
         self.step(0)
@@ -308,11 +298,12 @@ class TestDisplay(DisplayCase):
         self.display.close()
         self.assertFalse(self.powered())
 
+    # Left as shown, with no full redraw to charge the glass.
     def test_sleep_after_partial(self):
         self.step(0)
         self.step(1)
         run(self.display.sleep_async())
-        self.assertEqual(self.counts(), (2, 1))
+        self.assertEqual(self.counts(), (1, 1))
         self.assertTrue(self.asleep())
 
     def test_sleep(self):
@@ -334,16 +325,12 @@ class TestPlain(DisplayCase):
         self.assertFalse(self.powered())
         self.assertEqual(self.powered_off(), 1)
 
-    def test_burst(self):
-        seen = []
-        for n in range(9):
+    def test_partials_after_first(self):
+        for n in range(6):
             self.draw(n)
             self.display.show()
-            seen.append(self.counts())
-        self.assertEqual(
-            seen, [(1, 0), (1, 1), (1, 2), (1, 3), (2, 3), (2, 4), (2, 5), (2, 6), (3, 6)]
-        )
-        self.assertEqual(self.powered_off(), 9)
+        self.assertEqual(self.counts(), (1, 5))
+        self.assertEqual(self.powered_off(), 6)
 
     # Not refreshed, but an _async refresh's supply still goes off.
     def test_unchanged_frame(self):
@@ -415,27 +402,26 @@ class TestPlain(DisplayCase):
         self.display.show()
         self.assertEqual(self.counts(), (2, 0))
 
-    # The glass isn't left on a partial: it's redrawn with a full refresh first.
+    # Left as shown, with no full redraw to charge the glass, nor what was drawn since.
     def test_sleep_after_partial(self):
         self.display.show()
         self.draw(1)
         self.display.show()
-        self.draw(2)  # drawn but not shown: not what's redrawn
+        self.draw(2)
         self.display.sleep()
-        self.assertEqual(self.counts(), (2, 1))
+        self.assertEqual(self.counts(), (1, 1))
         self.assertTrue(self.asleep())
 
     def test_close_after_partial(self):
-        self.display.show()
+        run(self.display.show_async())
         self.draw(1)
-        self.display.show()
+        run(self.display.show_async())
         self.display.close()
-        self.assertEqual(self.counts(), (2, 1))
+        self.assertEqual(self.counts(), (1, 1))
         self.assertFalse(self.powered())
         self.display.close()
-        self.assertEqual(self.counts(), (2, 1))
+        self.assertEqual(self.powered_off(), 1)
 
-    # The grey waveform is a full one, so there's nothing to redraw.
     def test_close_after_grey(self):
         self.display.show()
         self.draw(1)
@@ -443,6 +429,23 @@ class TestPlain(DisplayCase):
         self.display.show_grey(GREY)
         self.display.close()
         self.assertEqual(self.counts(), (1, 1))
+
+    # A refresh close() gave up on leaves the glass uncertain: the same frame goes again, full.
+    def test_close_timeout_makes_next_full(self):
+        self.display.show()
+        self.draw(1)
+        self.hang()
+        run(self.display.show_async())
+        self.display.close()
+        self.assertFalse(self.powered())
+        self.recover()
+        self.display.show()
+        self.assertEqual(self.counts(), (2, 1))
+
+    # Keyword only: a burst count passed where it once went is refused, not taken as one.
+    def test_idle_ms_by_name(self):
+        with self.assertRaises(TypeError):
+            Display(self.panel, 10)
 
     def test_close_with_hung_panel(self):
         self.display.show()

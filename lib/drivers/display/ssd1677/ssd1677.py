@@ -201,9 +201,11 @@ class SSD1677:
         """Start a refresh to frame and return without waiting for it.
 
         old is what the glass shows now, and only pixels that differ from it change. Without it
-        every pixel is driven: a full refresh. The driver's first refresh is full whatever old is,
-        as is one after show_grey(), clean() or a show() cut short. Unless an init() has completed
-        since the driver was built or last slept, show() runs one first.
+        every pixel is driven: a full refresh. Repeated, it pushes pixels that keep their colour
+        the same way each time, which charges the glass: keep full refreshes rare, and animate
+        with partials. The driver's first refresh is full whatever old is, as is one after
+        show_grey(), clean() or a show() cut short. Unless an init() has completed since the
+        driver was built or last slept, show() runs one first.
         """
         size = self._plane_size
         if len(frame) != size or old is not None and len(old) != size:
