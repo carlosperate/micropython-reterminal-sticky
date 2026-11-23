@@ -1,7 +1,8 @@
 # What only the real panel shows of Display: close() during a grey refresh, the plain call's
 # timings and power-down, and a hand-built driver. The policy's tests run on both, in
 # tests/common/test_display.py. The plain test leaves "plain show()", "full" and "partial" in
-# black, drawn with no colour given, and the hand-built one "hand-built driver".
+# black, drawn with no colour given, and the hand-built one "hand-built driver" in white on black.
+# Two full refreshes on each paper, as a full one pushes every pixel to its colour.
 import asyncio
 import time
 import unittest
@@ -35,10 +36,11 @@ class TestDisplay(unittest.TestCase):
                 self.assertTrue(time.ticks_diff(time.ticks_ms(), start) < 50)
                 self.assertTrue(panel.busy())
                 await display.wait_async()
-                display.text("after grey", 16, 32, 0)
+                display.fill(0)
+                display.text("after grey", 16, 32, 1)
                 await display.show_async()
                 self.assertEqual(display.partials, 0)
-                display.text("partial", 16, 48, 0)
+                display.text("partial", 16, 48, 1)
                 await display.show_async()
                 self.assertEqual(display.partials, 1)
             finally:
@@ -84,7 +86,8 @@ class TestDisplay(unittest.TestCase):
         panel = ssd1677.SSD1677(reterminal_sticky.spi(), *pins, **reterminal_sticky._GLASS)
         display = Display(panel)
         try:
-            display.text("hand-built driver", 16, 16)
+            display.fill(0)
+            display.text("hand-built driver", 16, 16, 1)
             start = time.ticks_ms()
             display.show()
             print("hand-built show: %d ms" % time.ticks_diff(time.ticks_ms(), start))

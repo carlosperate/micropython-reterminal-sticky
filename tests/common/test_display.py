@@ -7,7 +7,7 @@ import time
 import unittest
 
 import reterminal_sticky
-from panel_log import Recording, counts, leave_white
+from panel_log import Recording, counts, leave_white, paper
 from sticky.display import BLACK, HEIGHT, WHITE, WIDTH, Display
 
 BOARD = sys.platform == "esp32"
@@ -33,6 +33,9 @@ class DisplayCase(unittest.TestCase):
         else:
             self.panel = SimPanel()
         self.display = Display(self.panel)
+        self.paper = paper()
+        self.ink = self.paper ^ 1
+        self.display.fill(self.paper)
 
     # Drops the display's idle task, which would otherwise keep this test's buffers alive.
     def tearDown(self):
@@ -71,7 +74,7 @@ class DisplayCase(unittest.TestCase):
         return self.panel._asleep is True if BOARD else self.panel.asleep
 
     def draw(self, n):
-        self.display.fill_rect(10 * n, 0, 10, 10, BLACK)
+        self.display.fill_rect(10 * n, 0, 10, 10, self.ink)
 
     def step(self, n, full=False):
         self.draw(n)
@@ -108,9 +111,9 @@ class DisplayCase(unittest.TestCase):
         self.refresh_takes(100)
 
         async def main():
-            self.display.fill_rect(500, 0, 10, 10, 0)
+            self.display.fill_rect(500, 0, 10, 10, self.ink)
             await self.display.show_async()
-            self.display.fill_rect(600, 0, 10, 10, 0)
+            self.display.fill_rect(600, 0, 10, 10, self.ink)
             task = asyncio.create_task(call())
             await asyncio.sleep_ms(10)
             task.cancel()
@@ -128,7 +131,7 @@ class DisplayCase(unittest.TestCase):
 
 class TestDisplay(DisplayCase):
     def test_starts_white(self):
-        self.assertEqual(self.display.buffer, b"\xff" * 48000)
+        self.assertEqual(Display(self.panel).buffer, b"\xff" * 48000)
 
     # WIDTH and HEIGHT, for buffers made before a display, are the Sticky's glass.
     def test_size_from_panel(self):
@@ -229,7 +232,7 @@ class TestDisplay(DisplayCase):
         self.display.close()
         self.assertEqual(self.powered_off(), 1)
         with Display(self.panel) as display:
-            display.fill(0)
+            display.fill(self.ink)
             run(display.show_async())
         self.assertEqual(self.powered_off(), 2)
 
@@ -249,7 +252,7 @@ class TestDisplay(DisplayCase):
         self.step(1)
 
         async def cancel():
-            self.display.fill_rect(500, 0, 10, 10, 0)
+            self.display.fill_rect(500, 0, 10, 10, self.ink)
             task = asyncio.create_task(self.display.show_async())
             await asyncio.sleep_ms(10)
             task.cancel()
@@ -459,6 +462,7 @@ class TestPlain(DisplayCase):
     # 1 is white, so text() draws in black unless told otherwise.
     def test_text(self):
         self.assertEqual((BLACK, WHITE), (0, 1))
+        self.display.fill(WHITE)
         self.display.text("x", 0, 0)
         self.assertNotEqual(self.display.buffer, b"\xff" * 48000)
         self.display.fill(BLACK)

@@ -1,6 +1,6 @@
-# Leaves a test card on the glass: "TOP LEFT" reads normally in the corner it names, and the
-# counter reads 2 with no trace of the 1 under it. test_grey shows four grey bands in between:
-# black to white across the top, white to black below.
+# Leaves a test card on the glass, black on white or white on black: "TOP LEFT" reads normally
+# in the corner it names, and the counter reads 2 with no trace of the 1 under it. test_grey
+# shows four grey bands in between: black to white across the top, white to black below.
 import time
 import unittest
 
@@ -9,26 +9,30 @@ import reterminal_sticky
 import ssd1677
 from machine import Pin
 
+# Cards' paper: as many full refreshes on each, as a full one pushes every pixel to its colour.
+WHITE, BLACK = 1, 0
 
-def big_text(fb, text, x, y, scale):
+
+def big_text(fb, text, x, y, scale, c):
     small = framebuf.FrameBuffer(bytearray(8 * len(text)), 8 * len(text), 8, framebuf.MONO_HLSB)
     small.fill(1)
     small.text(text, 0, 0, 0)
     for gy in range(8):
         for gx in range(8 * len(text)):
             if not small.pixel(gx, gy):
-                fb.fill_rect(x + gx * scale, y + gy * scale, scale, scale, 0)
+                fb.fill_rect(x + gx * scale, y + gy * scale, scale, scale, c)
 
 
-def card(panel, count):
+def card(panel, count, paper):
     w, h = panel.width, panel.height
     buf = bytearray(w * h // 8)
     fb = framebuf.FrameBuffer(buf, w, h, framebuf.MONO_HLSB)
-    fb.fill(1)
-    fb.rect(0, 0, w, h, 0)
-    fb.fill_rect(0, 0, 40, 40, 0)
-    big_text(fb, "TOP LEFT", 56, 8, 4)
-    big_text(fb, str(count), 336, 176, 16)
+    ink = paper ^ 1
+    fb.fill(paper)
+    fb.rect(0, 0, w, h, ink)
+    fb.fill_rect(0, 0, 40, 40, ink)
+    big_text(fb, "TOP LEFT", 56, 8, 4, ink)
+    big_text(fb, str(count), 336, 176, 16, ink)
     return buf
 
 
@@ -63,7 +67,7 @@ class TestSSD1677(unittest.TestCase):
         except NotImplementedError as e:
             self.skipTest(str(e))
         self.assertEqual((panel.width, panel.height), (800, 480))
-        first, second = card(panel, 1), card(panel, 2)
+        first, second = card(panel, 1, BLACK), card(panel, 2, BLACK)
         self.refresh(panel, first)
         self.refresh(panel, second, first)
         # 0x22 FC leaves the analog supply on; the card stays on the glass.
@@ -74,7 +78,7 @@ class TestSSD1677(unittest.TestCase):
             panel = reterminal_sticky.panel()
         except NotImplementedError as e:
             self.skipTest(str(e))
-        first, second = card(panel, 3), card(panel, 4)
+        first, second = card(panel, 3, BLACK), card(panel, 4, BLACK)
         # Marked on once the refresh starts, so a power-off straight after it runs.
         panel.show(first)
         self.assertTrue(panel._powered)
@@ -96,7 +100,7 @@ class TestSSD1677(unittest.TestCase):
         except NotImplementedError as e:
             self.skipTest(str(e))
         try:
-            self.refresh(panel, card(panel, 5))
+            self.refresh(panel, card(panel, 5, WHITE))
             panel._powered = None
             panel.power_off()
             panel._powered = True
@@ -104,7 +108,7 @@ class TestSSD1677(unittest.TestCase):
             with self.assertRaises(OSError):
                 panel.wait(1000)
             panel.init()
-            self.refresh(panel, card(panel, 6))
+            self.refresh(panel, card(panel, 6, BLACK))
         finally:
             panel.sleep()
 
@@ -120,7 +124,7 @@ class TestSSD1677(unittest.TestCase):
         pins = (b.EPD_CS, b.EPD_DC, b.EPD_RST, b.EPD_BUSY)
         panel = ssd1677.SSD1677(bus, *pins, **reterminal_sticky._GLASS)
         try:
-            self.refresh(panel, card(panel, 2))
+            self.refresh(panel, card(panel, 2, WHITE))
         finally:
             panel.sleep()
 
@@ -132,9 +136,9 @@ class TestSSD1677(unittest.TestCase):
         except NotImplementedError as e:
             self.skipTest(str(e))
         grey = grey_card(panel)
-        for n, quiet in ((5, False), (7, True)):
-            self.refresh(panel, card(panel, n))
-            panel.show(card(panel, n + 1), card(panel, n))
+        for n, quiet, paper in ((5, False, WHITE), (7, True, BLACK)):
+            self.refresh(panel, card(panel, n, paper))
+            panel.show(card(panel, n + 1, paper), card(panel, n, paper))
             # The first goes in while the partial runs; the second is timed from a quiet panel.
             if quiet:
                 panel.wait()
@@ -150,8 +154,8 @@ class TestSSD1677(unittest.TestCase):
             panel.power_off()
             self.assertFalse(panel.busy())
         # Full, as the planes don't hold the greys, then a partial.
-        self.refresh(panel, card(panel, 1), card(panel, 9))
-        self.refresh(panel, card(panel, 2), card(panel, 1))
+        self.refresh(panel, card(panel, 1, WHITE), card(panel, 9, WHITE))
+        self.refresh(panel, card(panel, 2, WHITE), card(panel, 1, WHITE))
         panel.sleep()
 
     # The controller's own full waveform, to black then white: it turns the supply off itself,
@@ -161,7 +165,7 @@ class TestSSD1677(unittest.TestCase):
             panel = reterminal_sticky.panel()
         except NotImplementedError as e:
             self.skipTest(str(e))
-        self.refresh(panel, card(panel, 3))
+        self.refresh(panel, card(panel, 3, WHITE))
         for white in (False, True):
             start = time.ticks_ms()
             panel.clean(white)
@@ -172,6 +176,6 @@ class TestSSD1677(unittest.TestCase):
             self.assertTrue(took < CLEAN_MS, "clean took %d ms" % took)
             panel.power_off()
             self.assertFalse(panel.busy())
-        self.refresh(panel, card(panel, 1), card(panel, 9))
-        self.refresh(panel, card(panel, 2), card(panel, 1))
+        self.refresh(panel, card(panel, 1, BLACK), card(panel, 9, BLACK))
+        self.refresh(panel, card(panel, 2, BLACK), card(panel, 1, BLACK))
         panel.sleep()

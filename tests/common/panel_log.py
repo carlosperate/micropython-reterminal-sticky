@@ -96,8 +96,20 @@ def planes_as(new, old):
     return HOME + [(0x24, new)] + HOME + [(0x26, old)]
 
 
+# XORed with the row: 100 bytes a row would keep bits 0 and 1 of each byte down whole columns.
 def frame(seed):
-    return bytes((i * seed) & 0xFF for i in range(48000))
+    return bytes(((i * seed) ^ (i // 100)) & 0xFF for i in range(48000))
+
+
+_paper = 0
+
+
+# White (1) and black (0) in turn, a test at a time, for what tests draw on: a full refresh
+# pushes every pixel towards its colour, and the same colour run after run charges the glass.
+def paper():
+    global _paper
+    _paper ^= 1
+    return _paper
 
 
 def inverse(plane):
