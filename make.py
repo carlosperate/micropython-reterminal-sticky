@@ -5,11 +5,13 @@ Needs Python 3.8+ and Docker.
 
     python make.py submodules               # once, after cloning
     python make.py firmware                 # build/SEEED_RETERMINAL_STICKY/firmware.bin
+    python make.py firmware --manifest M.py # build/SEEED_RETERMINAL_STICKY-M-<hash>/, freezing M.py
     python make.py unix                     # build/unix/micropython
     python make.py test                     # tests/unix/ on the unix port
     python make.py test-device --port PORT  # tests/device/ on the board
     python make.py info --port PORT         # battery, charging and USB state
     python make.py packages                 # rewrite each lib/ package.json
+    python make.py fonts                    # lib/fonts/ from the font-sources/ submodules
     python make.py clean                    # delete the build output
 
 PORT can be set in the environment instead of --port.
@@ -19,6 +21,7 @@ Flashing and mpremote run on the host, as Docker on macOS can't reach USB device
 """
 
 import argparse
+import hashlib
 import os
 import shutil
 import subprocess
@@ -86,21 +89,36 @@ def make_in(folder, *arguments, options=()):
     docker("make", "-C", folder, *arguments, options=options)
 
 
+def build_name(args):
+    """The folder in build/ for --board, --variant and --manifest.
+
+    A manifest gets one of its own, named for its path: CMake caches the manifest, so a later
+    build without it, or with another of the same name, would keep it.
+    """
+    build = f"{args.board}-{args.variant}" if args.variant else args.board
+    if args.manifest:
+        manifest = Path(args.manifest).resolve()
+        build += f"-{manifest.stem}-{hashlib.sha1(str(manifest).encode()).hexdigest()[:8]}"
+    return build
+
+
 def esp32(args, *arguments):
     """Run MicroPython's own esp32 Makefile, in micropython/ports/esp32, for --board.
 
     firmware() uses it to build, and submodules() to fetch what that build needs.
     """
-    build = f"{args.board}-{args.variant}" if args.variant else args.board
-    variables = [
-        f"BOARD={args.board}",
-        f"BOARD_VARIANT={args.variant}",
-        f"BUILD={WORK / 'build' / build}",
-    ]
+    variables = [f"BOARD={args.board}", f"BOARD_VARIANT={args.variant}"]
+    options = []
+    if args.manifest:
+        # Its folder is mounted, so it can freeze files beside it.
+        manifest = Path(args.manifest).resolve()
+        options.append(f"--volume={manifest.parent}:/manifest:ro")
+        variables.append(f"FROZEN_MANIFEST=/manifest/{manifest.name}")
+    variables.append(f"BUILD={WORK / 'build' / build_name(args)}")
     # A board in boards/ is ours; any other name is one of upstream's.
     if (ROOT / "boards" / args.board).is_dir():
         variables.append(f"BOARD_DIR={WORK / 'boards' / args.board}")
-    make_in(WORK / "micropython" / "ports" / "esp32", *variables, *arguments)
+    make_in(WORK / "micropython" / "ports" / "esp32", *variables, *arguments, options=options)
 
 
 def require_port(args):
@@ -129,6 +147,9 @@ def submodules(args):
 def firmware(args):
     """Build build/<BOARD>/firmware.bin."""
     mpy_cross(args)
+    # makemanifest.py remakes it only if an input is newer, so a module dropped from a manifest
+    # would stay frozen. The .mpy files it compiles stay cached.
+    (ROOT / "build" / build_name(args) / "frozen_content.c").unlink(missing_ok=True)
     # Without MICROPY_MPYCROSS the build remakes mpy-cross itself, passing it BUILD=, and fails.
     esp32(args, f"MICROPY_MPYCROSS={MPY_CROSS_BUILD / 'mpy-cross'}")
 
@@ -198,6 +219,16 @@ def packages(args):
     docker("python3", WORK / "tools" / "packages.py")
 
 
+def fonts(args):
+    """Write lib/fonts/ from the font-sources/ submodules, then its package.json.
+
+    It runs on the host: font_to_py needs freetype-py, from the dev group.
+    """
+    run("git", "-C", ROOT, "submodule", "update", "--init", ROOT / "font-sources")
+    run(sys.executable, ROOT / "tools" / "fonts.py")
+    packages(args)
+
+
 def clean(args):
     """Delete build/."""
     build = ROOT / "build"
@@ -214,6 +245,7 @@ COMMANDS = {
     "test-device": test_device,
     "info": info,
     "packages": packages,
+    "fonts": fonts,
     "clean": clean,
 }
 
@@ -229,6 +261,9 @@ def main():
         "--board", default="SEEED_RETERMINAL_STICKY", help="in boards/, or upstream's"
     )
     parser.add_argument("--variant", default="", help="the board's variant, if any")
+    parser.add_argument(
+        "--manifest", help="freeze this manifest instead of the board's (it can include it)"
+    )
     args = parser.parse_args()
     try:
         COMMANDS[args.command](args)

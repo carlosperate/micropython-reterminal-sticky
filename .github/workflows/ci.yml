@@ -7,11 +7,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: git submodule update --init micropython
+      - run: git submodule update --init micropython font-sources
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
       - run: pip install --group dev
+      - run: python tools/fonts.py --check
       - run: ruff check --output-format=github
       - run: ruff format --diff
       - run: micropython/tools/codeformat.py -v -c 'boards/**/*.[ch]'

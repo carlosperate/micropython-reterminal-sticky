@@ -1,0 +1,22 @@
+{
+  "urls": [
+    [
+      "fonts/atkinson/bold24.py",
+      "fonts/atkinson/bold24.py"
+    ],
+    [
+      "fonts/atkinson/bold32.py",
+      "fonts/atkinson/bold32.py"
+    ],
+    [
+      "fonts/atkinson/bold48.py",
+      "fonts/atkinson/bold48.py"
+    ],
+    [
+      "fonts/atkinson/bold64.py",
+      "fonts/atkinson/bold64.py"
+    ]
+  ],
+  "deps": [],
+  "version": "0.1.0"
+}

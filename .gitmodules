@@ -1,3 +1,9 @@
 [submodule "micropython"]
 	path = micropython
 	url = https://github.com/micropython/micropython.git
+[submodule "font-sources/micropython-font-to-py"]
+	path = font-sources/micropython-font-to-py
+	url = https://github.com/peterhinch/micropython-font-to-py.git
+[submodule "font-sources/atkinson-hyperlegible"]
+	path = font-sources/atkinson-hyperlegible
+	url = https://github.com/googlefonts/atkinson-hyperlegible.git

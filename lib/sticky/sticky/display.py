@@ -13,6 +13,26 @@ BLACK = const(0)
 WHITE = const(1)
 
 
+def _check_scale(scale, font):
+    if font:
+        if scale != 1:
+            raise ValueError("scale is for the built-in font; pick a font of the size instead")
+    elif not isinstance(scale, int) or scale < 1:
+        raise ValueError("scale must be a whole number from 1")
+
+
+def _drawn(s):
+    # What FrameBuffer.text() draws: up to a NUL, a cell for each of a character's UTF-8 bytes.
+    return s.split("\0", 1)[0]
+
+
+def _glyph_format(font):
+    # font_to_py's -x maps rows to bytes; its -r puts each byte's leftmost pixel in bit 0.
+    if not font.hmap():
+        raise ValueError("the font must be made with font_to_py -x")
+    return framebuf.MONO_HMSB if font.reverse() else framebuf.MONO_HLSB
+
+
 class Display(framebuf.FrameBuffer):
     """Draw with FrameBuffer's methods, then show(). text() draws in BLACK unless told otherwise.
 
@@ -34,8 +54,45 @@ class Display(framebuf.FrameBuffer):
         super().__init__(self.buffer, self.width, self.height, framebuf.MONO_HLSB)
         self.fill(WHITE)
 
-    def text(self, s, x, y, c=BLACK):
-        super().text(s, x, y, c)
+    def text(self, s, x, y, c=BLACK, *, scale=1, font=None):
+        """Draw s from its top left at x, y, leaving the pixels between strokes as they were.
+
+        font is a module made by font_to_py with -x, whose height() is the line's. Without one,
+        FrameBuffer's 8 px font, scale (a whole number) times as big.
+        """
+        _check_scale(scale, font)
+        if font:
+            form = _glyph_format(font)
+            # The palette maps a glyph's lit bits to c and the rest to the key, which blit skips.
+            palette = (b"\x40" if c else b"\x80", 2, 1, framebuf.MONO_HLSB)
+            for ch in s:
+                glyph, h, w = font.get_ch(ch)
+                self.blit((glyph, w, h, form), x, y, c ^ 1, palette)
+                x += w
+        elif scale == 1:
+            super().text(s, x, y, c)
+        elif -8 * scale < y < self.height:
+            # A character at a time, as the built-in draws it, through a buffer of 4 cells.
+            cell = framebuf.FrameBuffer(bytearray(32), 32, 8, framebuf.MONO_HLSB)
+            for ch in _drawn(s):
+                w = len(ch.encode()) * 8
+                if x >= self.width:
+                    break
+                if x + w * scale > 0:
+                    cell.fill(0)
+                    cell.text(ch, 0, 0, 1)
+                    for gy in range(8):
+                        for gx in range(w):
+                            if cell.pixel(gx, gy):
+                                self.fill_rect(x + gx * scale, y + gy * scale, scale, scale, c)
+                x += w * scale
+
+    def text_width(self, s, *, scale=1, font=None):
+        """How wide text() draws s, to centre or align it."""
+        _check_scale(scale, font)
+        if font:
+            return sum(font.get_ch(ch)[2] for ch in s)
+        return len(_drawn(s).encode()) * 8 * scale
 
     def show(self, full=False):
         """Refresh to the frame, wait for it, and turn the high voltage off.
